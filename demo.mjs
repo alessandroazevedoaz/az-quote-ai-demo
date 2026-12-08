@@ -73,7 +73,14 @@ function createQuote(model='premium'){
 function chat(){
   return `<section class="panel" aria-label="Workspace conversacional">
     <div><h2>Workspace conversacional</h2><p class="hint">Simulação guiada. Os prints ficam nesta sessão e a simulação usa exemplos fixos.</p></div>
-    <div class="drop" tabindex="0" aria-label="Área para colar ou soltar prints"><b>Cole um print ou solte a imagem aqui</b><small>PNG, JPG ou WebP · até 10 MB por arquivo</small><button data-action="pick">Selecionar imagem</button><input id="files" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
+    <div class="drop" aria-label="Área para colar ou soltar prints">
+      <label for="paste-image">Cole sua imagem aqui</label>
+      <textarea id="paste-image" readonly rows="4" aria-describedby="paste-help" placeholder="Clique neste bloco e pressione Ctrl+V para colar um print"></textarea>
+      <small id="paste-help">Copie uma imagem ou captura de tela e cole neste bloco. No Mac, use ⌘V.</small>
+      <div class="inline"><button data-action="paste-image">Colar imagem</button><button data-action="pick">Selecionar imagem</button></div>
+      <small>Também pode arrastar · PNG, JPG ou WebP · até 10 MB por arquivo</small>
+      <input id="files" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+    </div>
     <div class="attachments">${attachments.map(a=>`<div class="attachment"><img src="${escape(a.url)}" alt="Prévia do print"><small>${escape(a.name)}</small><button data-action="remove-print" data-id="${a.id}" aria-label="Remover print">Remover</button></div>`).join('')}</div>
     ${current.messages.map(m=>`<div class="message ${m.role==='user'?'user':''}"><small>${m.role==='user'?'Você':'Assistente DEMO'}</small><span>${escape(m.text)}</span></div>`).join('')}
     <label>Instruções<textarea id="prompt" maxlength="400" placeholder="Ex.: incluir hotel e transfer para duas pessoas"></textarea></label>
@@ -129,6 +136,35 @@ function addPrints(files){
   render()
   document.querySelector('#prompt').value=prompt || ''
   document.querySelector('#upload-status').textContent=rejected?'Aceitamos até oito imagens PNG, JPG ou WebP de até 10 MB.':attachments.length+' print(s) nesta sessão.'
+  document.querySelector('#paste-image')?.focus()
+}
+async function pasteImage(){
+  const quoteId = current.id
+  const status = document.querySelector('#upload-status')
+  const fallback = 'Clique no bloco e pressione Ctrl+V (ou ⌘V no Mac) para colar a imagem copiada.'
+  if (!navigator.clipboard?.read) {
+    status.textContent = fallback
+    document.querySelector('#paste-image').focus()
+    return
+  }
+  try {
+    const items = await navigator.clipboard.read()
+    const files = []
+    for (const item of items) {
+      const type = item.types.find(type => ['image/png', 'image/jpeg', 'image/webp'].includes(type))
+      if (type) files.push(new File([await item.getType(type)], 'Imagem colada.' + type.split('/')[1], {type}))
+    }
+    if (screen !== 'workspace' || tab !== 'chat' || current.id !== quoteId) return
+    if (files.length) addPrints(files)
+    else {
+      document.querySelector('#upload-status').textContent = 'Copie uma imagem ou print primeiro. ' + fallback
+      document.querySelector('#paste-image').focus()
+    }
+  } catch {
+    if (screen !== 'workspace' || tab !== 'chat' || current.id !== quoteId) return
+    document.querySelector('#upload-status').textContent = fallback
+    document.querySelector('#paste-image').focus()
+  }
 }
 function example(){
   if(current.lines.length>=30)return
@@ -183,6 +219,7 @@ app.addEventListener('click',async e=>{
     case 'open':openQuote(drafts.find(q=>q.id===id));break
     case 'tab':tab=id;render();break
     case 'pick':document.querySelector('#files').click();break
+    case 'paste-image':await pasteImage();break
     case 'remove-print':URL.revokeObjectURL(attachments.find(a=>a.id===id).url);attachments=attachments.filter(a=>a.id!==id);render();break
     case 'simulate':simulate();break
     case 'example':example();tab='edit';render();break
@@ -214,6 +251,10 @@ app.addEventListener('input',e=>{
 })
 document.addEventListener('paste',e=>{
   if(!location.hash&&screen==='workspace'&&tab==='chat'&&e.clipboardData.files.length){e.preventDefault();addPrints(e.clipboardData.files)}
+  else if(e.target.id==='paste-image'){
+    e.preventDefault()
+    document.querySelector('#upload-status').textContent='A área de transferência não contém uma imagem. Copie uma imagem ou captura de tela e tente novamente.'
+  }
 })
 window.addEventListener('hashchange',start)
 start()
